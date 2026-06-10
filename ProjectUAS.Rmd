@@ -1,0 +1,341 @@
+---
+title: "Project UAS Evdat"
+author: "Mario"
+date: "2026-05-30"
+output: html_document
+---
+
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+library(readr)
+library(dplyr)
+library(tidyr)
+library(tibble)
+library(ggplot2)
+library(corrplot)
+library(pheatmap)
+library(RColorBrewer)
+library(factoextra)
+library(tibble)
+```
+
+```{r cars}
+data <- read_csv("D:/1IPB/Semester4/Analisis Eksplorasi dan Visualisasi Data/UAS/Praktikum/GSE326527_expression_data.csv")
+str(data)
+head(data)
+colnames(data)
+```
+# Data Cleaning
+
+```{r}
+data$symbols <- as.character(data$symbols)
+
+data$symbols[is.na(data$symbols)] <- paste0(
+  "Unknown_",
+  seq_len(sum(is.na(data$symbols)))
+)
+
+data$symbols <- make.unique(data$symbols)
+
+expr <- data %>%
+  column_to_rownames("symbols") %>%
+  select(starts_with("liver"))
+
+```
+### Cek Missing Value
+
+```{r}
+sum(is.na(expr))
+```
+### Menghapus data ekpresi rendah
+
+```{r}
+expr <- expr[rowMeans(expr) > 10, ]
+dim(expr)
+```
+# Eksplorasi Data
+```{r}
+# Statistik deskriptif per sampel
+sample_stats <- data.frame(
+  Sample = colnames(expr),
+  Total_Counts = colSums(expr),
+  Mean_Expr = colMeans(expr),
+  var_Expr = apply(expr, 2, var),
+  Med_Expr= apply(expr, 2, median),
+  Genes_Detected = colSums(expr > 0),
+  Detection_Rate = round(colSums(expr > 0) / nrow(expr) * 100, 1)
+)
+
+sample_stats
+```
+### Membuat Format Long dan Visualisasi Sebelum Transformasi
+```{r}
+#Membuat Format Long
+
+expr_long <- expr %>%
+  rownames_to_column(var = "Gene") %>%
+  pivot_longer(
+    -Gene,
+    names_to = "Sample",
+    values_to = "Counts"
+  )
+# Membuat boxplot distribusi ekspresi gen per sampel raw
+boxplot_expr_raw <- ggplot(
+  expr_long,
+  aes(x = Sample, y = Counts + 1, fill = Sample)
+) +
+  geom_boxplot() +
+  theme_minimal() +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1)
+  ) +
+  labs(
+    title = "Distribusi Ekspresi Gen Sampel Liver (Data Mentah)",
+    x = "Sampel",
+    y = "Raw Counts",
+    fill = "Sampel"
+  ) 
+ 
+print(boxplot_expr_raw)
+
+# Membuat histogram distribusi ekspresi gen raw
+
+histogram_expr_raw <- ggplot(
+  expr_long,
+  aes(x = Counts + 1, fill = Sample)
+) +
+  geom_histogram(
+    bins = 50,
+    alpha = 0.7
+  ) +
+  facet_wrap(~Sample, scales = "free_y") +
+  theme_minimal() +
+  labs(
+    title = "Histogram Distribusi Ekspresi Gen Sampel Liver (Raw)",
+    x = "Raw Counts",
+    y = "Frekuensi",
+    fill = "Sampel"
+  ) 
+
+print(histogram_expr_raw)
+```
+
+
+# Transformasi Data dan Visualisasi
+```{r}
+#Transformasi
+expr_log <- log2(expr+1)
+```
+
+```{r}
+# Mengubah data log transform menjadi format long
+expr_long_log <- expr_log %>%
+  rownames_to_column(var = "Gene") %>%
+  pivot_longer(
+    -Gene,
+    names_to = "Sample",
+    values_to = "Log_Counts"
+  )
+
+# Membuat boxplot distribusi ekspresi gen per sampel setelah transformasi
+boxplot_expr_log <- ggplot(
+ expr_long_log,
+  aes(x = Sample, y = Log_Counts, fill = Sample)
+) +
+  geom_boxplot() +
+  theme_minimal() +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1)
+  ) +
+  labs(
+    title = "Distribusi Ekspresi Gen Sampel Liver (Log2 Transformed)",
+    x = "Sampel",
+    y = "Log2(Counts + 1)",
+    fill = "Sampel"
+  )
+
+print(boxplot_expr_log)
+
+# Membuat histogram distribusi ekspresi gen setelah transformasi
+histogram_expr_log <- ggplot(
+  expr_long_log,
+  aes(x = Log_Counts, fill = Sample)
+) +
+  geom_histogram() +
+  facet_wrap(~Sample, scales = "free_y") +
+  theme_minimal() +
+  theme(
+    panel.spacing = unit(2, "lines"),
+    axis.text.x = element_text(size = 8),
+    strip.text = element_text(size = 11, face = "bold"),
+    legend.position = "right"
+  ) +
+  labs(
+    title = "Histogram Distribusi Ekspresi Gen Sampel Liver Setelah Log2 Transformasi",
+    x = "Log2(Counts + 1)",
+    y = "Frekuensi",
+    fill = "Sampel"
+  )
+
+print(histogram_expr_log)
+```
+
+# Korelasi antar Sampel 
+```{r}
+cor_matrix <- cor(expr_log, method = "pearson")
+
+round(cor_matrix, 3)
+```
+
+## Korelasi Heatmap
+```{r}
+pheatmap(
+  cor_matrix,
+  display_numbers = TRUE,
+  number_format = "%.2f",
+  fontsize_number = 8,
+  main = "Correlation Heatmap of Liver Samples"
+)
+
+```
+
+## Membuat kelompok
+```{r}
+#Membuat Kelompok
+group <- factor(
+  c(
+    "Het",
+    "Het",
+    "KO",
+    "KO",
+    "KO",
+    "Het",
+    "Het",
+    "KO",
+    "KO",
+    "Het"
+  )
+)
+```
+
+## Menghitung Variasi Gene
+```{r}
+#Filter Gene berdasarkan Varian
+gene_variance <- apply(expr_log, 1, var)
+summary(gene_variance)
+```
+
+## Memilih 20 Gen Variatif
+```{r}
+#Amabil 20 gen paling variatif
+top20 <- expr_log[
+  order(
+    gene_variance,
+    decreasing = TRUE
+  )[1:20],
+]
+
+dim(top20)
+```
+
+# PCA
+```{r}
+pca_data <- t(top20)
+dim(pca_data)
+
+pca_result <- prcomp(
+  pca_data,
+  center = TRUE,
+  scale. = TRUE
+)
+
+summary(pca_result)
+
+fviz_eig(
+  pca_result,
+  addlabels = TRUE,
+  ylim = c(0,80)
+)
+
+```
+
+
+## PCA Score Plot
+```{r}
+pc <- as.data.frame(pca_result$x)
+
+pc$Group <- group
+
+ggplot(
+ pc,
+ aes(
+   PC1,
+   PC2,
+   color = Group
+ )
+) +
+ geom_point(size = 4) +
+ theme_classic() +
+ labs(
+   title = "PCA Score Plot"
+ )
+```
+## PCA dengan Ellipse
+```{r}
+fviz_pca_ind(
+  pca_result,
+  geom = "point",
+  pointsize = 5,
+  habillage = group,
+  addEllipses = TRUE,
+  ellipse.level = 0.95,
+  repel = TRUE
+)
+```
+
+# Hierarchical Clustering
+
+```{r}
+#Hitung jarak
+distance_matrix <- dist(
+  t(top20),
+  method = "euclidean"
+)
+
+#Clustering
+hc <- hclust(
+  distance_matrix,
+  method = "ward.D2"
+)
+
+plot(
+  hc,
+  hang = -1,
+  cex = 0.9,
+  main = "Hierarchical Clustering of Samples",
+  xlab = "",
+  sub = ""
+)
+```
+
+```{r}
+annotation_col <- data.frame(
+  Group = group
+)
+
+rownames(annotation_col) <- colnames(top20)
+
+pheatmap(
+  top20,
+  scale = "row",
+  annotation_col = annotation_col,
+  show_rownames = TRUE,
+  clustering_method = "ward.D2",
+  fontsize_col = 10,
+  fontsize_row = 8,
+  main = "Heatmap of Top 20 Variable Genes"
+)
+```
+
+
